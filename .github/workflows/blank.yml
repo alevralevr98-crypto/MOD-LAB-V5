@@ -1,0 +1,72 @@
+
+name: MOD LAB V4 Android Builder
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract MOD LAB source
+        run: |
+          ZIP="MOD_LAB_V4_Fixed_Source.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: Source ZIP not found!"
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -o "$ZIP" -d extracted
+
+          echo "=== EXTRACTED FILES ==="
+          find extracted -type f | sort
+
+      - name: Locate CMake project
+        run: |
+          CMAKE_FILE=$(find extracted -name CMakeLists.txt -print -quit)
+
+          if [ -z "$CMAKE_FILE" ]; then
+            echo "ERROR: ZIP has no CMakeLists.txt"
+            exit 1
+          fi
+
+          ROOT=$(dirname "$CMAKE_FILE")
+          echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+
+          test -f "$ROOT/src/modlab.cpp"
+          test -f "$ROOT/src/modlab_native.cpp"
+
+      - name: Install Android NDK
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -name sdkmanager -type f | head -n 1)
+
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install "ndk;27.0.12077973"
+
+      - name: Configure ARM64
+        run: |
+          cmake -S "$PROJECT_ROOT" -B build-android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.0.12077973/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=29 \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile
+        run: cmake --build build-android --parallel 2
+
+      - name: Upload library
+        uses: actions/upload-artifact@v4
+        with:
+          name: MOD-LAB-V4-ARM64
+          path: build-android/**/*.so
+          if-no-files-found: error
+
